@@ -1,4 +1,4 @@
-import spawn from 'cross-spawn'
+import { spawn } from 'cross-spawn'
 import type { ChildProcess, SpawnOptions } from 'node:child_process'
 import { join } from 'node:path'
 import { afterEach, expect, it } from 'vitest'
@@ -18,7 +18,11 @@ function withoutColors(opts: SpawnOptions = {}): SpawnOptions {
 
 function start(name: string, args?: string[]): Promise<void> {
   return new Promise<void>(resolve => {
-    started = spawn(join(ROOT, 'test/servers/', name), args, withoutColors())
+    started = spawn(
+      join(ROOT, 'test/servers/', name),
+      args ?? [],
+      withoutColors()
+    )
     let running = false
     function callback(): void {
       if (!running) {
@@ -41,7 +45,7 @@ function check(
     let out = ''
     let server = spawn(
       join(ROOT, 'test/servers/', name),
-      args,
+      args ?? [],
       withoutColors(opts)
     )
     server.stdout?.on('data', chank => {
