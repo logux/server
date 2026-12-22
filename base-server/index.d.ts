@@ -808,7 +808,7 @@ export class BaseServer<
 
   /**
    * Set authenticate function. It will receive client credentials
-   * and node ID. It should return a Promise with `true` or `false`.
+   * and user ID. It should return a Promise with `true` or `false`.
    *
    * ```js
    * server.auth(async ({ userId, cookie }) => {

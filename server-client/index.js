@@ -12,10 +12,10 @@ async function onSend(action, meta) {
 
 function ignore() {}
 
-function reportDetails(client) {
+function reportDetails(client, nodeId) {
   return {
     connectionId: client.key,
-    nodeId: client.nodeId,
+    nodeId,
     subprotocol: client.node.remoteSubprotocol
   }
 }
@@ -72,10 +72,12 @@ export class ServerClient {
   }
 
   async auth(nodeId, token) {
-    this.nodeId = nodeId
+    if (this.authStarted) {
+      throw new LoguxError('unknown-message', 'connect')
+    }
+    this.authStarted = true
+
     let { clientId, userId } = parseId(nodeId)
-    this.clientId = clientId
-    this.userId = userId
 
     if (this.app.options.minSubprotocol) {
       if (this.node.remoteSubprotocol < this.app.options.minSubprotocol) {
@@ -88,7 +90,11 @@ export class ServerClient {
 
     if (nodeId === 'server' || userId === 'server') {
       this.app.emitter.emit('unauthenticated', this, 0)
-      this.app.emitter.emit('report', 'unauthenticated', reportDetails(this))
+      this.app.emitter.emit(
+        'report',
+        'unauthenticated',
+        reportDetails(this, nodeId)
+      )
       return false
     }
 
@@ -106,7 +112,7 @@ export class ServerClient {
         cookie: parseCookie(headers.cookie || ''),
         headers: this.node.remoteHeaders,
         token,
-        userId: this.userId
+        userId
       })
     } catch (e) {
       if (e.name === 'LoguxError') {
@@ -126,7 +132,13 @@ export class ServerClient {
       result = false
     }
 
+    if (result && this.destroyed) return false
+
     if (result) {
+      this.nodeId = nodeId
+      this.clientId = clientId
+      this.userId = userId
+
       let zombie = this.app.clientIds.get(this.clientId)
       if (zombie) {
         zombie.zombie = true
@@ -143,10 +155,18 @@ export class ServerClient {
         }
       }
       this.app.emitter.emit('authenticated', this, Date.now() - start)
-      this.app.emitter.emit('report', 'authenticated', reportDetails(this))
+      this.app.emitter.emit(
+        'report',
+        'authenticated',
+        reportDetails(this, nodeId)
+      )
     } else {
       this.app.emitter.emit('unauthenticated', this, Date.now() - start)
-      this.app.emitter.emit('report', 'unauthenticated', reportDetails(this))
+      this.app.emitter.emit(
+        'report',
+        'unauthenticated',
+        reportDetails(this, nodeId)
+      )
       this.app.rememberBadAuth(this.remoteAddress)
     }
     return result

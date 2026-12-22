@@ -467,6 +467,144 @@ it('reports on server in user name', async () => {
   ])
 })
 
+it('does not set user before authentication', async () => {
+  let test = createReporter()
+  let finish: (result: boolean) => void = () => {}
+  test.app.auth(({ client }) => {
+    expect(client.nodeId).toBeUndefined()
+    expect(client.clientId).toBeUndefined()
+    expect(client.userId).toBeUndefined()
+    return new Promise(resolve => {
+      finish = resolve
+    })
+  })
+  let client = createClient(test.app)
+  await client.connection.connect()
+  let auth = privateMethods(client).auth('10:client:a', undefined)
+  expect(client.userId).toBeUndefined()
+
+  finish(true)
+  expect(await auth).toBe(true)
+  expect(client.nodeId).toEqual('10:client:a')
+  expect(client.clientId).toEqual('10:client')
+  expect(client.userId).toEqual('10')
+})
+
+it('allows only one authentication per connection', async () => {
+  let test = createReporter()
+  let checks: (string | undefined)[] = []
+  test.app.auth(async ({ userId }) => {
+    checks.push(userId)
+    if (userId !== '10') await setTimeout(50)
+    return userId === '10'
+  })
+  let processed: (string | undefined)[] = []
+  test.app.type('FOO', {
+    access: () => true,
+    process(ctx) {
+      processed.push(ctx.userId)
+    }
+  })
+
+  for (let type of ['connect', 'connected']) {
+    let client = await connectClient(test.app, '10:uuid')
+    let right = getPair(client).right
+    right.send([
+      type,
+      client.node.localProtocol,
+      '20:uuid',
+      type === 'connect' ? 0 : [0, 0],
+      { subprotocol: 1 }
+    ] as any)
+    await setTimeout(10)
+    if (right.connected) {
+      right.send(['sync', 1, { type: 'FOO' }, { id: '1 20:uuid', time: 1 }])
+    }
+    await setTimeout(100)
+
+    expect(client.connection.connected).toBe(false)
+  }
+
+  expect(checks).toEqual(['10', '10'])
+  expect(processed).toEqual([])
+  expect(test.app.connected.size).toEqual(0)
+})
+
+it('refuses second authentication during the first one', async () => {
+  let app = createServer()
+  let checks: string[] = []
+  app.auth(async ({ userId }) => {
+    checks.push(userId)
+    await setTimeout(50)
+    return true
+  })
+  let client = createClient(app)
+  await client.connection.connect()
+  let protocol = client.node.localProtocol
+  let right = getPair(client).right
+  right.send(['connect', protocol, '10:uuid', 0, { subprotocol: 1 }])
+  right.send(['connect', protocol, '20:uuid', 0, { subprotocol: 1 }])
+  await setTimeout(100)
+
+  expect(checks).toEqual(['10'])
+  expect(client.connection.connected).toBe(false)
+  expect(app.clientIds.size).toEqual(0)
+})
+
+it('keeps other client on wrong authentication with its ID', async () => {
+  let app = createServer()
+  app.auth(async ({ token }) => token === 'good')
+  let client1 = createClient(app)
+  await connect(client1, '10:client:a', { token: 'good' })
+
+  let client2 = createClient(app)
+  await connect(client2, '10:client:a', { token: 'bad' })
+
+  expect(client2.connection.connected).toBe(false)
+  expect(app.clientIds.get('10:client')).toBe(client1)
+  expect(app.nodeIds.get('10:client:a')).toBe(client1)
+  expect(app.userIds.get('10')).toEqual([client1])
+})
+
+it('ignores client disconnected during authentication', async () => {
+  let test = createReporter()
+  let finish: (result: boolean) => void = () => {}
+  test.app.auth(() => {
+    return new Promise(resolve => {
+      finish = resolve
+    })
+  })
+  let client = createClient(test.app)
+  await client.connection.connect()
+  let auth = privateMethods(client).auth('10:client:a', undefined)
+  client.destroy()
+  finish(true)
+
+  expect(await auth).toBe(false)
+  expect(test.app.clientIds.size).toEqual(0)
+  expect(test.app.nodeIds.size).toEqual(0)
+  expect(test.app.userIds.size).toEqual(0)
+  expect(test.names).toEqual(['connect', 'disconnect'])
+})
+
+it('remembers wrong authentication of disconnected client', async () => {
+  let test = createReporter()
+  let finish: (result: boolean) => void = () => {}
+  test.app.auth(() => {
+    return new Promise(resolve => {
+      finish = resolve
+    })
+  })
+  let client = createClient(test.app)
+  await client.connection.connect()
+  let auth = privateMethods(client).auth('10:client:a', undefined)
+  client.destroy()
+  finish(false)
+
+  expect(await auth).toBe(false)
+  expect(test.names).toEqual(['connect', 'disconnect', 'unauthenticated'])
+})
+
 it('authenticates user', async () => {
   let test = createReporter()
   test.app.auth(async ({ client, headers, token, userId }) => {
