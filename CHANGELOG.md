@@ -2,6 +2,16 @@
 
 This project adheres to [Semantic Versioning](http://semver.org/).
 
+## 0.17.3
+
+- **Fixed security issue:** an authenticated client could send actions
+  as another user or as `server` ([GHSA-cv63-v27j-fjm7]) (by @sofly).
+- Fixed failed authentication disconnecting other client (by @sofly).
+- Allowed only one authentication per connection (by @sofly).
+- Made `userId`, `clientId`, `nodeId` `undefined` in authenticator (by @sofly).
+
+[GHSA-cv63-v27j-fjm7]: https://github.com/logux/server/security/advisories/GHSA-cv63-v27j-fjm7
+
 ## 0.17.2
 
 - Added `ctx.params` types detection from `Server#channel()` pattern.
