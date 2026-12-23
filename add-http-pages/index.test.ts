@@ -162,6 +162,51 @@ it('responses 404', async () => {
   expect(err.message).toEqual('Not found\n')
 })
 
+it('responses 400 on wrong URL', async () => {
+  let app = createServer()
+  await app.listen()
+
+  for (let path of ['//', '/a%3F%']) {
+    let error = await requestError(app, 'GET', path)
+    expect(error.statusCode).toEqual(400)
+    expect(error.message).toEqual('Wrong URL\n')
+  }
+
+  expect((await request(app, 'GET', '/health')).body).toContain('OK')
+  await app.destroy()
+})
+
+it('responses 500 on error in HTTP processor', async () => {
+  let app = createServer()
+  let error = new Error('test')
+  let errors: Error[] = []
+  let reports: unknown[] = []
+  app.on('error', e => {
+    errors.push(e)
+  })
+  app.on('report', (name, details) => {
+    if (name === 'error') reports.push(details)
+  })
+  app.http('GET', '/before', () => {
+    throw error
+  })
+  app.http('GET', '/after', (req, res) => {
+    res.writeHead(200, { 'Content-Type': 'text/plain' })
+    res.write('Part\n')
+    throw error
+  })
+  await app.listen()
+
+  let response = await requestError(app, 'GET', '/before')
+  expect(response.statusCode).toEqual(500)
+  expect(response.message).toEqual('Internal server error\n')
+  expect((await request(app, 'GET', '/after')).body).toContain('Part\n')
+  expect(errors).toEqual([error, error])
+  expect(reports).toEqual([{ err: error }, { err: error }])
+
+  await app.destroy()
+})
+
 it('has custom HTTP processor', async () => {
   let app = createServer()
   let unknownGet = 0

@@ -373,9 +373,20 @@ export class BaseServer {
           return
         }
         processing += 1
-        await this.processHttp(req, res)
-        processing -= 1
-        if (processing === 0 && waiting) waiting()
+        try {
+          await this.processHttp(req, res)
+        } catch (e) {
+          // An uncaught error would stop the whole server
+          this.emitter.emit('error', e)
+          this.emitter.emit('report', 'error', { err: e })
+          if (!res.headersSent) {
+            res.writeHead(500, { 'Content-Type': 'text/plain' })
+          }
+          res.end('Internal server error\n')
+        } finally {
+          processing -= 1
+          if (processing === 0 && waiting) waiting()
+        }
       })
     }
 
@@ -452,11 +463,18 @@ export class BaseServer {
   }
 
   async processHttp(req, res) {
-    let urlString = req.url
-    if (/^\/\w+%3F/.test(urlString)) {
-      urlString = decodeURIComponent(urlString)
+    let reqUrl
+    try {
+      let urlString = req.url
+      if (/^\/\w+%3F/.test(urlString)) {
+        urlString = decodeURIComponent(urlString)
+      }
+      reqUrl = new URL(urlString, 'http://localhost')
+    } catch {
+      res.writeHead(400, { 'Content-Type': 'text/plain' })
+      res.end('Wrong URL\n')
+      return
     }
-    let reqUrl = new URL(urlString, 'http://localhost')
 
     // Listeners are checked in the order they were added, like in Express
     for (let route of this.httpListeners) {
