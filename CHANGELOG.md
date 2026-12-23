@@ -2,6 +2,10 @@
 
 This project adheres to [Semantic Versioning](http://semver.org/).
 
+## 0.17.4
+
+- Fixed HTTP errors instead of stopping the server (by @sofly).
+
 ## 0.17.3
 
 - **Fixed security issue:** an authenticated client could send actions
