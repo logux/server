@@ -485,7 +485,6 @@ export class ActionRunner {
 
   cleanConnection(client) {
     this.processing.removeConnection(client.key)
-    this.clientTasks.delete(client)
   }
 
   #forget(task) {

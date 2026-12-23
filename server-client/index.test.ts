@@ -1423,6 +1423,40 @@ it('sends `ready` after the pending actions', async () => {
   expect(sentNames(client)).toEqual(['connected', 'sync', 'synced', 'ready'])
 })
 
+it('forgets a task of a disconnected client only after its end', async () => {
+  let app = createServer()
+  let finish: (() => void) | undefined
+  app.type('SLOW', {
+    access: () => true,
+    process() {
+      return new Promise<void>(resolve => {
+        finish = resolve
+      })
+    }
+  })
+
+  let client = await connectClient(app, '10:1:uuid')
+  void sendTo(client, [
+    'sync',
+    1,
+    { type: 'SLOW' },
+    { id: '1 10:1:uuid', time: 1 }
+  ])
+  await setTimeout(10)
+  let { clientTasks } = privateMethods(app).runner
+  // `waitForClient()` loops until this set is empty. We check the set,
+  // because an endless loop would block the test runner too.
+  let tasks = clientTasks.get(client)
+  expect(tasks.size).toEqual(1)
+
+  client.destroy()
+  if (typeof finish === 'undefined') throw new Error('process is not set')
+  finish()
+  await setTimeout(10)
+  expect(tasks.size).toEqual(0)
+  expect(clientTasks.size).toEqual(0)
+})
+
 it('waits for the client tasks in the ready barrier', async () => {
   let app = createServer()
   let finish: (() => void) | undefined
